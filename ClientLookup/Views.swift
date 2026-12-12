@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import SafariServices
 
 @main
 struct ClientLookupApp: App {
@@ -14,8 +15,8 @@ struct ClientLookupApp: App {
     }
 }
 
-/// The web view is always in the window (pages load and run normally);
-/// the step screens sit on top of it until a page needs to be seen.
+/// The SCE web view is always in the window (so it loads normally);
+/// the step screens sit on top of it until the SCE page needs to be seen.
 struct ContentView: View {
     @EnvironmentObject var model: LookupModel
 
@@ -27,6 +28,9 @@ struct ContentView: View {
         .overlay {
             if !model.showWeb { StepScreen() }
         }
+        .fullScreenCover(item: $model.safariPage) { page in
+            SafariView(url: page.url).ignoresSafeArea()
+        }
     }
 }
 
@@ -34,6 +38,18 @@ struct WebViewHost: UIViewRepresentable {
     let webView: WKWebView
     func makeUIView(context: Context) -> WKWebView { webView }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+/// Real Safari (Apple's SFSafariViewController). The app can't read or
+/// script this page; you look up the client there yourself.
+struct SafariView: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        let vc = SFSafariViewController(url: url)
+        vc.dismissButtonStyle = .done
+        return vc
+    }
+    func updateUIViewController(_ vc: SFSafariViewController, context: Context) {}
 }
 
 struct WebBar: View {
@@ -46,13 +62,14 @@ struct WebBar: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 switch model.webMode {
-                case .check:
-                    Button("Hide page") { model.showWeb = false }
+                case .info:
+                    Button("Back") { model.backToEntry() }
                 case .sceFilling:
                     ProgressView()
                     Spacer()
-                    Button("Cancel") { model.finish() }
+                    Button("Back") { model.backToEntry() }
                 case .sceReady:
+                    Button("Back") { model.backToEntry() }
                     Spacer()
                     Button("Done – clear everything") { model.finish() }
                         .buttonStyle(.borderedProminent)
@@ -85,28 +102,13 @@ struct StepScreen: View {
         switch model.step {
         case .address:
             AddressForm()
-        case .working(let message):
-            VStack(spacing: 18) {
-                ProgressView()
-                Text(message)
-                Button("Show page") { model.showPage() }
-                Button("Cancel", role: .cancel) { model.finish() }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.systemGroupedBackground).ignoresSafeArea())
-        case .pickPerson:
-            PeopleList()
-        case .pickContact:
-            ContactList()
-        case .confirm:
-            ConfirmForm()
+        case .client:
+            ClientForm()
         case .failed(let message):
             VStack(spacing: 16) {
                 Image(systemName: "exclamationmark.triangle").font(.largeTitle)
                 Text(message).multilineTextAlignment(.center)
-                Button("Retry") { model.retry() }.buttonStyle(.borderedProminent)
-                Button("Show page") { model.showPage() }
-                Button("Start over") { model.finish() }
+                Button("Start over") { model.finish() }.buttonStyle(.borderedProminent)
             }
             .padding()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -134,7 +136,7 @@ struct AddressForm: View {
             }
             Section {
                 Button { model.searchAddress() } label: {
-                    Label("Search", systemImage: "magnifyingglass")
+                    Label("Look up residents", systemImage: "magnifyingglass")
                 }
                 Button { model.useLocation() } label: {
                     Label(model.locating ? "Locating…" : "Use my location", systemImage: "location")
@@ -148,88 +150,55 @@ struct AddressForm: View {
     }
 }
 
-struct PeopleList: View {
-    @EnvironmentObject var model: LookupModel
-
-    var body: some View {
-        List {
-            Section("Who is the client?") {
-                ForEach(model.people) { p in
-                    Button { model.choose(p) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(p.name).font(.headline).foregroundStyle(.primary)
-                            if !p.info.isEmpty {
-                                Text(p.info).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-            }
-            Section { Button("Start over") { model.finish() } }
-        }
-    }
-}
-
-struct ContactList: View {
-    @EnvironmentObject var model: LookupModel
-
-    private var phones: [Contact] { model.contacts.filter { $0.method == "Phone" } }
-    private var emails: [Contact] { model.contacts.filter { $0.method == "Email" } }
-
-    var body: some View {
-        List {
-            Section {
-                Text("Which contact did the client confirm? ⭐ = mobile, most recent. It's only a hint.")
-                    .font(.footnote)
-            }
-            Section("Phones") {
-                if phones.isEmpty { Text("None listed").foregroundStyle(.secondary) }
-                ForEach(phones) { row($0) }
-            }
-            Section("Emails") {
-                if emails.isEmpty { Text("None listed").foregroundStyle(.secondary) }
-                ForEach(emails) { row($0) }
-            }
-            Section { Button("← Back to people") { model.step = .pickPerson } }
-        }
-    }
-
-    private func row(_ c: Contact) -> some View {
-        Button { model.choose(c) } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(c.title).foregroundStyle(.primary)
-                    if !c.subtitle.isEmpty {
-                        Text(c.subtitle).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                if c.recommended {
-                    Text("⭐ Recommended").font(.caption).foregroundStyle(.orange)
-                }
-            }
-        }
-    }
-}
-
-struct ConfirmForm: View {
+struct ClientForm: View {
     @EnvironmentObject var model: LookupModel
 
     var body: some View {
         Form {
-            Section("Name on the SCE account (fix the split if needed)") {
+            Section {
+                Button { model.reopenResults() } label: {
+                    Label("Open residents in Safari", systemImage: "safari")
+                }
+            } footer: {
+                Text("Find the client there, copy their name and the contact they confirm, then tap Done.")
+            }
+
+            Section("Name on the SCE account") {
                 TextField("First", text: $model.firstName)
+                    .textContentType(.givenName)
                 TextField("Last", text: $model.lastName)
+                    .textContentType(.familyName)
+                Button { model.pasteName() } label: {
+                    Label("Paste full name", systemImage: "doc.on.clipboard")
+                }
             }
-            Section("Contact") {
-                LabeledContent(model.contact?.method ?? "", value: model.contact?.title ?? "")
+
+            Section("Contact the client confirmed") {
+                Picker("Method", selection: $model.method) {
+                    Text("Phone").tag("Phone")
+                    Text("Email").tag("Email")
+                }
+                .pickerStyle(.segmented)
+                TextField(model.method == "Phone" ? "Phone number" : "Email", text: $model.contactValue)
+                    .keyboardType(model.method == "Phone" ? .phonePad : .emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button { model.pasteContact() } label: {
+                    Label("Paste phone or email", systemImage: "doc.on.clipboard")
+                }
             }
+
+            if let error = model.entryError {
+                Section { Text(error).foregroundStyle(.red) }
+            }
+
             Section {
                 Button("Fill SCE form") { model.fillSCE() }.bold()
             } footer: {
                 Text("I fill the form only. You press CONTINUE.")
             }
-            Section { Button("← Back") { model.step = .pickContact } }
+
+            Section { Button("Start over") { model.finish() } }
         }
     }
 }

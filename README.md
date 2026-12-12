@@ -1,9 +1,9 @@
 # Client Lookup (native iOS)
 
-Native SwiftUI version of the Scriptable script. Same flow: address → pick resident → pick contact → fill SCE "Lookup by Account Holder". The app **never presses Continue**.
+Native SwiftUI app: address → residents open in real Safari (you pass any human check and find the client there) → enter/paste name and confirmed contact → app fills SCE "Lookup by Account Holder". The app never reads the TruePeopleSearch page and **never presses Continue**.
 
 ## Privacy
-- Web data (cookies, cache, storage) is kept **in memory only** and wiped when you tap **Done**.
+- SCE web data is kept **in memory only** and wiped when you tap **Done**.
 - No analytics, no servers of its own. It only loads truepeoplesearch.com and sce.com.
 - Client details are kept only in memory and are cleared on **Done** or **Start over**.
 
