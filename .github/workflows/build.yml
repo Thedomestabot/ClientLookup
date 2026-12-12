@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-15
@@ -39,3 +42,12 @@ jobs:
           name: ClientLookup-unsigned-ipa
           path: ClientLookup-unsigned.ipa
           retention-days: 3
+
+      - name: Publish as a release (private repo, so private download)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" ClientLookup-unsigned.ipa \
+            --repo "${{ github.repository }}" \
+            --title "Client Lookup build ${{ github.run_number }}" \
+            --notes "Unsigned IPA. Sign with your dev certificate before installing."
